@@ -3,9 +3,9 @@
 //------------------------------------------------------------------------------
 
 import type { AST } from "yaml-eslint-parser";
-import type { RuleListener, RuleContext } from "../types.js";
+import type { RuleListener, RuleContext, YAMLToken } from "../types.js";
 import { createRule } from "../utils/index.js";
-import { isColon, isQuestion } from "../utils/ast-utils.js";
+import { isColon, isCommentToken, isQuestion } from "../utils/ast-utils.js";
 
 //------------------------------------------------------------------------------
 // Helpers
@@ -24,6 +24,26 @@ type YAMLKeyValuePair = AST.YAMLPair & {
  */
 function containsLineTerminator(str: string): boolean {
   return /[\n\r\u2028\u2029]/u.test(str);
+}
+
+/**
+ * Checks whether the whitespace next to the colon must be kept because a
+ * comment sits on that side of it. The whitespace between a comment and
+ * the colon includes the line break that ends the comment, so removing it
+ * would move the colon (and the value after it) into the comment. A
+ * comment after the colon also needs a separating space before it, even
+ * when `afterColon` is false; removing it produces invalid YAML.
+ */
+function isCommentSpacing(
+  side: "key" | "value",
+  expected: number,
+  tokenBeforeColon: YAMLToken,
+  tokenAfterColon: YAMLToken,
+): boolean {
+  return (
+    (side === "key" && isCommentToken(tokenBeforeColon)) ||
+    (side === "value" && expected === 0 && isCommentToken(tokenAfterColon))
+  );
 }
 
 /**
@@ -483,7 +503,8 @@ function create(context: RuleContext): RuleListener {
         ? diff !== 0
         : // mode === "minimum"
           diff < 0 || (diff > 0 && expected === 0)) &&
-      !(expected && containsLineTerminator(whitespace));
+      !(expected && containsLineTerminator(whitespace)) &&
+      !isCommentSpacing(side, expected, tokenBeforeColon, tokenAfterColon);
 
     if (!invalid) {
       return;
